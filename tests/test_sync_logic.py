@@ -1,7 +1,7 @@
 """Tests for the load_local_sync function in sync_logic module."""
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import call, mock_open, patch
 
 import pytest
@@ -138,7 +138,7 @@ def test_sanitize_event_for_json(sample_event_data):
 
     assert sanitized["rrule"]["FREQ"] == "WEEKLY"
     assert sanitized["rrule"]["COUNT"] == 4  # noqa PLR2004
-    assert isinstance(sanitized["rrule"]["UNTIL"], datetime)
+    assert sanitized["rrule"]["UNTIL"] == test_datetime.isoformat()
     assert sanitized["rrule"]["BYDAY"] == ["MO", "WE", "FR"]
 
 
@@ -277,8 +277,31 @@ def test_create_google_event_body_with_rrule_and_exdate():
 
     assert len(result["recurrence"]) == 3  # noqa PLR2004
     assert result["recurrence"][0].startswith("RRULE:")
-    assert result["recurrence"][1] == "EXDATE;TZID=UTC:2024-01-08T10:00:00+00:00"
-    assert result["recurrence"][2] == "EXDATE;TZID=UTC:2024-01-15T10:00:00+00:00"
+    assert result["recurrence"][1] == "EXDATE:20240108T100000Z"
+    assert result["recurrence"][2] == "EXDATE:20240115T100000Z"
+
+
+def test_create_google_event_body_with_all_day_and_date_until():
+    """Format all-day event boundaries and date-only recurrence limits."""
+    event = {
+        "summary": "Annual holiday",
+        "start": "2026-12-25",
+        "end": "2026-12-26",
+        "rrule": {"FREQ": ["YEARLY"], "UNTIL": [date(2022, 12, 25)]},
+    }
+
+    result = _create_google_event_body(event)
+
+    assert result["start"] == {"date": "2026-12-25"}
+    assert result["end"] == {"date": "2026-12-26"}
+    assert result["recurrence"] == ["RRULE:FREQ=YEARLY;UNTIL=20221225"]
+
+
+def test_sanitize_event_converts_nested_dates():
+    """Convert nested date objects to JSON-safe ISO strings."""
+    event = {"rrule": {"UNTIL": [date(2022, 12, 25)]}}
+
+    assert _sanitize_event_for_json(event) == {"rrule": {"UNTIL": ["2022-12-25"]}}
 
 
 def test_create_google_event_body_with_datetime_in_rrule():
@@ -297,7 +320,7 @@ def test_create_google_event_body_with_datetime_in_rrule():
     result = _create_google_event_body(event)
 
     assert "recurrence" in result
-    assert "UNTIL=2024-12-31" in result["recurrence"][0]
+    assert "UNTIL=20241231T000000Z" in result["recurrence"][0]
 
 
 def test_add_new_event_to_google(mock_google_service, sample_event, mock_google_response, mock_sleep):

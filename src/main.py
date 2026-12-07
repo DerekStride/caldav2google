@@ -33,6 +33,7 @@ def main() -> None:
     GOOGLE_CALENDAR_NAME = os.getenv("GOOGLE_CALENDAR_NAME")
 
     try:
+        error_events.clear()
         logger.info("Starting calendar synchronization process")
 
         logger.info("Authenticating with Google Calendar...")
@@ -69,15 +70,24 @@ def main() -> None:
         for event in deleted_events:
             delete_event_from_google(service, event, google_calendar_id)
 
+        # Keep prior state for failed updates so they are retried next run; omit failed
+        # new events so they are also retried rather than marked as synchronized.
+        for event in error_events:
+            uid = event["uid"]
+            if uid in local_events:
+                server_events[uid] = local_events[uid]
+            else:
+                server_events.pop(uid, None)
+
         logger.info("Saving updated sync data...")
         save_local_sync(LOCAL_SYNC_FILE, server_events)
 
-        logger.info("Sync process completed successfully")
-
         if error_events:
-            logger.warning("The following events encountered errors during sync:")
+            logger.error(f"Sync completed with {len(error_events)} event failure(s)")
             for event in error_events:
-                logger.warning(f"Failed event: {event['summary']} (UID: {event['uid']})")
+                logger.error(f"Failed event: {event['summary']} (UID: {event['uid']})")
+        else:
+            logger.info("Sync process completed successfully")
 
     except Exception as e:
         logger.error(f"Error occurred during sync: {str(e)}", exc_info=True)

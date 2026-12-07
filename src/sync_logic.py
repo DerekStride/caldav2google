@@ -3,7 +3,7 @@
 import json
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Tuple
 
 from googleapiclient.discovery import Resource
@@ -18,6 +18,7 @@ EventsDict = Dict[str, EventDict]
 error_events: List[EventDict] = []
 
 INITIAL_SYNC_DAYS = 30
+ISO_DATE_LENGTH = 10
 
 
 def _sanitize_event_for_json(event_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -29,16 +30,17 @@ def _sanitize_event_for_json(event_data: Dict[str, Any]) -> Dict[str, Any]:
     Returns:
         Dict[str, Any]: Sanitized dictionary.
     """
-    sanitized = event_data.copy()
 
-    if "rrule" in sanitized and sanitized["rrule"]:
-        rrule = sanitized["rrule"].copy()
-        for key, value in rrule.items():
-            if isinstance(value, list):
-                rrule[key] = [item.isoformat() if isinstance(item, datetime) else item for item in value]
-        sanitized["rrule"] = rrule
+    def json_safe(value: Any) -> Any:
+        if isinstance(value, (datetime, date)):
+            return value.isoformat()
+        if isinstance(value, dict):
+            return {key: json_safe(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [json_safe(item) for item in value]
+        return value
 
-    return sanitized
+    return json_safe(event_data)
 
 
 def compare_events(
@@ -199,36 +201,58 @@ def save_local_sync(file_path: str, events: EventsDict) -> None:
                         logger.error(f"Problematic field: {key} = {value} (type: {type(value)})")
 
 
+def _format_rrule_value(item: Any) -> str:
+    """Format date-like values according to iCalendar recurrence syntax."""
+    if isinstance(item, datetime):
+        if item.tzinfo is not None:
+            item = item.astimezone(timezone.utc)
+            suffix = "Z"
+        else:
+            suffix = ""
+        return item.strftime("%Y%m%dT%H%M%S") + suffix
+    if isinstance(item, date):
+        return item.strftime("%Y%m%d")
+    if isinstance(item, str):
+        try:
+            if "T" in item:
+                return _format_rrule_value(datetime.fromisoformat(item.replace("Z", "+00:00")))
+            return date.fromisoformat(item).strftime("%Y%m%d")
+        except ValueError:
+            pass
+    return str(item)
+
+
+def _google_time(value: str) -> Dict[str, str]:
+    """Return Google Calendar's date or dateTime representation."""
+    if len(value) == ISO_DATE_LENGTH:
+        return {"date": value}
+    return {"dateTime": value, "timeZone": "UTC"}
+
+
 def _create_google_event_body(event: EventDict) -> Dict[str, Any]:
-    """Create the event body for Google Calendar API.
-
-    Args:
-        event: Dictionary containing event details.
-
-    Returns:
-        Dict[str, Any]: Formatted event body for Google Calendar API.
-    """
+    """Create the event body for Google Calendar API."""
     google_event = {
         "summary": event["summary"],
         "description": event.get("description", ""),
         "location": event.get("location", ""),
-        "start": {"dateTime": event["start"], "timeZone": "UTC"},
-        "end": {"dateTime": event["end"], "timeZone": "UTC"},
+        "start": _google_time(event["start"]),
+        "end": _google_time(event["end"]),
     }
 
     if event.get("rrule"):
         logger.debug(f"Processing recurring event rules for {event['summary']}")
         rrule_parts = []
         for key, value in event["rrule"].items():
-            if isinstance(value, list):
-                value = [item.isoformat() if isinstance(item, datetime) else item for item in value]
-                value = ",".join(str(v) for v in value)
+            if isinstance(value, (list, tuple)):
+                value = ",".join(_format_rrule_value(item) for item in value)
+            else:
+                value = _format_rrule_value(value)
             rrule_parts.append(f"{key}={value}")
         google_event["recurrence"] = [f"RRULE:{';'.join(rrule_parts)}"]
 
         if event.get("exdate"):
             logger.debug(f"Processing {len(event['exdate'])} excluded dates")
-            exdates = [f"EXDATE;TZID=UTC:{date}" for date in event["exdate"]]
+            exdates = [f"EXDATE:{_format_rrule_value(item)}" for item in event["exdate"]]
             google_event["recurrence"].extend(exdates)
 
     return google_event
