@@ -31,6 +31,7 @@ def main() -> None:
     CALDAV_PASSWORD = os.getenv("CALDAV_PASSWORD")
     CALDAV_CALENDAR_NAME = os.getenv("CALDAV_CALENDAR_NAME")
     GOOGLE_CALENDAR_NAME = os.getenv("GOOGLE_CALENDAR_NAME")
+    GOOGLE_CALENDAR_ID = os.getenv("GOOGLE_CALENDAR_ID")
 
     try:
         error_events.clear()
@@ -38,7 +39,7 @@ def main() -> None:
 
         logger.info("Authenticating with Google Calendar...")
         service = authenticate_google()
-        google_calendar_id = search_calendar_id(service, GOOGLE_CALENDAR_NAME)
+        google_calendar_id = GOOGLE_CALENDAR_ID or search_calendar_id(service, GOOGLE_CALENDAR_NAME)
         logger.info("Successfully authenticated with Google Calendar")
 
         logger.info("Connecting to CalDAV server...")

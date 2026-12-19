@@ -55,6 +55,23 @@ def _set_interactive(mocker, interactive):
     mocker.patch.object(auth_google, "_is_interactive", return_value=interactive)
 
 
+def test_authenticate_google_uses_service_account_file(auth_env, mocker, tmp_path):
+    """A service-account key takes precedence over OAuth user tokens."""
+    service_account_file = tmp_path / auth_google.SERVICE_ACCOUNT_FILE
+    service_account_file.touch()
+    creds = object()
+    from_file = mocker.patch.object(
+        auth_google.service_account.Credentials,
+        "from_service_account_file",
+        return_value=creds,
+    )
+
+    assert authenticate_google() == "service"
+    from_file.assert_called_once_with(auth_google.SERVICE_ACCOUNT_FILE, scopes=auth_google.SCOPES)
+    auth_env.build.assert_called_once_with("calendar", "v3", credentials=creds)
+    auth_env.flow.from_client_secrets_file.assert_not_called()
+
+
 def test_authenticate_google_valid_token(auth_env, mocker):
     """A valid token is used as-is, without refreshing or starting the OAuth flow."""
     _set_interactive(mocker, False)

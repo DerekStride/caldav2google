@@ -15,6 +15,7 @@ def mock_env_vars(monkeypatch):
     monkeypatch.setenv("CALDAV_PASSWORD", "mock_password")
     monkeypatch.setenv("CALDAV_CALENDAR_NAME", "Mock CalDAV Calendar")
     monkeypatch.setenv("GOOGLE_CALENDAR_NAME", "Mock Google Calendar")
+    monkeypatch.delenv("GOOGLE_CALENDAR_ID", raising=False)
 
 
 @patch("src.main.authenticate_google")
@@ -122,6 +123,26 @@ def test_main_first_run_filters_old_events(  # noqa PLR0913
     mock_filter_recent_events.assert_called_once_with([{"uid": "old"}, {"uid": "recent"}])
     mock_add_event_to_google.assert_called_once_with("mock_service", {"uid": "recent"}, "mock_google_calendar_id")
     mock_save_local_sync.assert_called_once_with("calendar_sync.json", mock_fetch_events.return_value)
+
+
+def test_main_uses_configured_google_calendar_id(mock_env_vars, monkeypatch, mocker):  # noqa ARG001
+    """Use the configured ID directly for shared calendars unavailable in calendarList."""
+    monkeypatch.setenv("GOOGLE_CALENDAR_ID", "shared-calendar-id")
+    service = mocker.patch("src.main.authenticate_google")
+    search_calendar_id = mocker.patch("src.main.search_calendar_id")
+    mocker.patch("src.main.connect_to_caldav")
+    caldav_calendar = mocker.patch("src.main.get_calendar")
+    caldav_calendar.return_value.name = "Mock CalDAV Calendar"
+    mocker.patch("src.main.fetch_events", return_value=[])
+    mocker.patch("src.main.load_local_sync", return_value={})
+    mocker.patch("src.main.compare_events", return_value=([], [], []))
+    save_local_sync = mocker.patch("src.main.save_local_sync")
+
+    main()
+
+    service.assert_called_once()
+    search_calendar_id.assert_not_called()
+    save_local_sync.assert_called_once_with("calendar_sync.json", [])
 
 
 @patch("src.main.logger.error")

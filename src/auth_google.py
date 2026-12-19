@@ -8,6 +8,7 @@ from typing import List
 from google.auth.credentials import Credentials
 from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
+from google.oauth2 import service_account
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import Resource, build
 
@@ -18,6 +19,7 @@ logger = setup_logger(__name__)
 SCOPES: List[str] = ["https://www.googleapis.com/auth/calendar"]
 TOKEN_FILE = "token.pickle"
 CREDENTIALS_FILE = "credentials.json"
+SERVICE_ACCOUNT_FILE = "service-account.json"
 
 REAUTH_HINT = (
     "Run `uv run python -m src.auth_google` on a machine with a browser, then copy token.pickle to this machine. "
@@ -65,6 +67,11 @@ def authenticate_google() -> Resource:
         RefreshError: If the refresh token is expired or revoked and no terminal is attached.
         RuntimeError: If there are no usable credentials and no terminal is attached.
     """
+    if os.path.exists(SERVICE_ACCOUNT_FILE):
+        logger.info(f"Authenticating with Google service account from {SERVICE_ACCOUNT_FILE}")
+        creds = service_account.Credentials.from_service_account_file(SERVICE_ACCOUNT_FILE, scopes=SCOPES)
+        return build("calendar", "v3", credentials=creds)
+
     creds = None
     if os.path.exists(TOKEN_FILE):
         logger.debug(f"Loading existing credentials from {TOKEN_FILE}")

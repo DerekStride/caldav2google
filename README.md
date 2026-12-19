@@ -41,8 +41,15 @@ You'll need:
 
 ### 3. Google Calendar Setup
 
-To interact with the Google Calendar API, follow these steps:
+To interact with the Google Calendar API, enable it in the Google Cloud project that owns the credentials. For a single calendar on a headless device, a service account avoids recurring user OAuth consent:
 
+1. In **IAM & Admin > Service Accounts**, create a service account in that project and create a JSON key.
+2. Save the key in the project directory as `service-account.json` and restrict it to owner-only access (`chmod 600 service-account.json`). Never commit or share this key.
+3. Share the target Google Calendar with the service account's email address, granting **Make changes to events**.
+4. Set `GOOGLE_CALENDAR_ID` in `.env` to the calendar ID from **Settings > Integrate calendar**. Shared calendars may not appear in the service account's calendar list, so configure the ID directly.
+5. When `service-account.json` is present, the sync uses it instead of OAuth user credentials. The service account can access only calendars explicitly shared with it.
+
+Alternatively, use OAuth user credentials:
 1. Go to the [Google Cloud Console](https://console.cloud.google.com/).
 2. Create a new project or select an existing one.
 3. Enable the **Google Calendar API** for the project.
@@ -53,7 +60,7 @@ To interact with the Google Calendar API, follow these steps:
    - Select **Desktop App** as the application type.
    - Download the `credentials.json` file.
 5. Place the `credentials.json` file in the project directory.
-6. Publish the app: go to **Google Auth Platform > Audience** and click **Publish app** so the publishing status is **In production**. While the app is in **Testing**, Google expires its refresh tokens after 7 days, and a cron job then needs a new login every week. Verification is not needed for personal use; on the consent screen, click **Advanced** to get past the "unverified app" warning.
+6. While the OAuth app is in **Testing**, Google expires its refresh tokens after 7 days. Publishing it to **In production** avoids this testing-mode expiry, but Google may show an unverified-app warning.
 
 ## Installation
 
@@ -75,6 +82,7 @@ To interact with the Google Calendar API, follow these steps:
    CALDAV_PASSWORD=your_password
    CALDAV_CALENDAR_NAME=your_calendar_name
    GOOGLE_CALENDAR_NAME=target_google_calendar_name
+   GOOGLE_CALENDAR_ID=optional_calendar_id_for_service_account
    ```
 
 ## Usage
@@ -84,10 +92,10 @@ Run synchronization from the project root:
 uv run python -m src.main
 ```
 
-On first run:
-- Browser opens for Google OAuth authentication
-- Grant requested calendar permissions
-- Token is saved as `token.pickle` for future use
+If `service-account.json` is present, the sync uses that service account. Otherwise, on first run:
+- A browser opens for Google OAuth authentication
+- Grant the requested calendar permissions
+- The token is saved as `token.pickle` for future use
 
 To authenticate without running a sync (for example to set up a headless server), run this on a machine with a browser and then copy `token.pickle` to the server's project directory:
 ```bash
@@ -131,16 +139,21 @@ uv.lock                 # Locked dependency versions (managed by uv)
 env.example             # Environment variables template
 .env                    # Active environment variables
 README.md               # Project documentation
-credentials.json        # Google OAuth credentials
-token.pickle            # Stored Google authentication token
+credentials.json        # Google OAuth client credentials (optional when using a service account)
+service-account.json    # Optional Google service-account key; takes precedence over OAuth
+token.pickle            # Stored Google OAuth authentication token
 calendar_sync.json      # Local synchronization state
 tests/                  # Test suite
 ```
 
 ## Configuration Files
 
-### credentials.json
-Downloaded from Google Cloud Console (required)
+### Google credentials
+- `service-account.json`: optional service-account key. When present, it is used instead of OAuth credentials; set `GOOGLE_CALENDAR_ID` to the shared target calendar ID.
+- `credentials.json`: OAuth desktop-client credentials, used when no service-account key is present.
+- `token.pickle`: OAuth user token, used and refreshed when no service-account key is present.
+
+Keep all credential files private; they are excluded from version control.
 
 ### .env
 ```env
