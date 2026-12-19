@@ -179,3 +179,4 @@ pyrightconfig.json
 token.pickle
 credentials.json
 calendar_sync.json
+service-account.json
